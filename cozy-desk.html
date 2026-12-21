@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cozy Desk</title>
+<meta name="claude:search" content="A cozy to-do list and Pomodoro timer. Add tasks, pick one to focus on, and watch a candle burn down during each focus session.">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dfe7e1;--card:#f6f8f3;--ink:#29383a;--soft:#5d6e6c;--plum:#7b4a6b;--on:#fff;--flame:#f2ab3c;--wax:#fffaf0;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d2630;--card:#27323e;--ink:#eee8dc;--soft:#a9b4b8;--plum:#d59bc0;--on:#2a1a25;--wax:#e9dfca;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1d2630;--card:#27323e;--ink:#eee8dc;--soft:#a9b4b8;--plum:#d59bc0;--on:#2a1a25;--wax:#e9dfca;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif}
+main{max-width:780px;margin:auto;padding:32px 16px;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
+h1,h2{font-family:"Young Serif",Georgia,serif;font-weight:400;margin:0}
+h1{grid-column:1/-1;font-size:2rem}
+section{background:var(--card);border-radius:24px;padding:24px}
+.timer{text-align:center}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;border-radius:99px;padding:8px 14px}
+:focus-visible{outline:3px solid var(--flame);outline-offset:2px}
+.on,.go{background:var(--plum);color:var(--on);font-weight:700}
+.scene{height:180px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-bottom:6px solid var(--soft);margin:12px 0}
+.flame{width:22px;height:34px;background:var(--flame);border-radius:50% 50% 50% 50%/65% 65% 35% 35%;box-shadow:0 0 45px 18px #f2ab3c55;margin-bottom:6px;opacity:0;transform-origin:bottom}
+.run .flame{opacity:1;animation:f 1.6s ease-in-out infinite}
+@keyframes f{50%{transform:scale(.92,1.08) rotate(3deg)}}
+@media(prefers-reduced-motion:reduce){.run .flame{animation:none}}
+#wax{width:64px;background:var(--wax);border:2px solid var(--soft);border-bottom:0;border-radius:10px 10px 0 0}
+#time{font:4rem/1.1 "Young Serif",Georgia,serif;font-variant-numeric:tabular-nums}
+form{display:flex;gap:8px;margin:12px 0}
+input[type=text]{flex:1;min-width:0;background:var(--bg);border:0;border-radius:99px;padding:10px 16px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:14px;border:2px solid transparent}
+li.cur{border-color:var(--plum)}
+li input{width:18px;height:18px;accent-color:var(--plum)}
+.name{flex:1;text-align:left;overflow-wrap:anywhere;min-width:0}
+.done .name{text-decoration:line-through;color:var(--soft)}
+small{color:var(--soft)}
+@media(max-width:480px){
+main{padding:16px 12px;gap:12px}
+h1{font-size:1.6rem}
+section{padding:16px;border-radius:18px}
+.scene{height:130px}
+#wax{zoom:.75}
+#time{font-size:clamp(2.8rem,17vw,4rem)}
+#modes button{padding:8px 10px}
+#go,#reset{min-width:110px}
+}
+@media(pointer:coarse){
+button,input[type=text]{min-height:44px}
+li button:last-child{min-width:44px}
+li input{width:24px;height:24px}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Cozy Desk</h1>
+<section class="timer" id="timer">
+<div id="modes"></div>
+<div class="scene" aria-hidden="true"><div class="flame"></div><div id="wax"></div></div>
+<div id="time" role="timer"></div>
+<p id="focus"></p>
+<button class="go" id="go">Start</button> <button id="reset">Reset</button>
+<p><small id="count"></small></p>
+</section>
+<section>
+<h2>Today’s list</h2>
+<form id="form"><input type="text" id="new" placeholder="Add a task" aria-label="New task" maxlength="200"><button class="go">Add</button></form>
+<ul id="list"></ul>
+<p><small id="hint"></small></p>
+<button id="clear">Clear finished</button>
+</section>
+</main>
+<script>
+const M={focus:['Focus',25],short:['Short break',5],long:['Long break',15]};
+const $=id=>document.getElementById(id);
+const today=new Date().toDateString();
+let S={tasks:[],cur:null,rounds:0,day:today};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('cozy')))}catch(e){}
+if(S.day!==today){S.day=today;S.rounds=0}
+const save=()=>{try{localStorage.setItem('cozy',JSON.stringify(S))}catch(e){}};
+let mode='focus',left=1500,end=0,ac;
+function el(tag,props){return Object.assign(document.createElement(tag),props)}
+function clock(){
+  const s=Math.ceil(left),t=String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+  $('time').textContent=t;
+  document.title=end?t+' · Cozy Desk':'Cozy Desk';
+  $('wax').style.height=(20+80*left/(M[mode][1]*60))+'px';
+  $('go').textContent=end?'Pause':'Start';
+  $('timer').classList.toggle('run',!!end);
+}
+function setMode(m){
+  mode=m;end=0;left=M[m][1]*60;
+  $('modes').replaceChildren(...Object.keys(M).map(k=>el('button',{textContent:M[k][0],className:k===m?'on':'',onclick:()=>setMode(k)})));
+  clock();
+}
+function render(){
+  $('list').replaceChildren(...S.tasks.map(t=>{
+    const li=el('li',{className:(t.done?'done ':'')+(t.id===S.cur?'cur':'')});
+    const box=el('input',{type:'checkbox',checked:t.done,ariaLabel:'Done',onchange:()=>{t.done=box.checked;if(t.done&&S.cur===t.id)S.cur=null;update()}});
+    li.append(box,
+      el('button',{className:'name',textContent:t.text,onclick:()=>{if(!t.done){S.cur=t.id;update()}}}),
+      el('small',{textContent:t.n?'🍅 '+t.n:''}),
+      el('button',{textContent:'✕',ariaLabel:'Delete task',onclick:()=>{S.tasks=S.tasks.filter(x=>x!==t);update()}}));
+    return li;
+  }));
+  const c=S.tasks.find(t=>t.id===S.cur);
+  $('focus').textContent=c?'Working on: '+c.text:'Pick a task, or just start.';
+  $('hint').textContent=S.tasks.length?'Tap a task to focus on it.':'Nothing here yet. Add one small thing to begin.';
+  $('count').textContent='Focus sessions today: '+S.rounds;
+}
+function update(){save();render()}
+function chime(){
+  if(!ac)return;
+  [523,659,784].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.25;o.frequency.value=f;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.8);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.8)});
+}
+$('go').onclick=()=>{
+  try{ac=ac||new AudioContext();ac.resume()}catch(e){}
+  if(end){left=Math.max(0,(end-Date.now())/1000);end=0}else end=Date.now()+left*1000;
+  clock();
+};
+$('reset').onclick=()=>setMode(mode);
+setInterval(()=>{
+  if(!end)return;
+  left=Math.max(0,(end-Date.now())/1000);
+  if(left>0)return clock();
+  chime();
+  if(mode==='focus'){
+    if(S.day!==new Date().toDateString()){S.day=new Date().toDateString();S.rounds=0}
+    S.rounds++;
+    const c=S.tasks.find(t=>t.id===S.cur);if(c)c.n=(c.n||0)+1;
+    update();setMode(S.rounds%4?'short':'long');
+  }else setMode('focus');
+},250);
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const text=$('new').value.trim();if(!text)return;
+  const id=Date.now();S.tasks.push({id,text,done:false});
+  if(!S.cur)S.cur=id;
+  $('new').value='';update();
+};
+$('clear').onclick=()=>{S.tasks=S.tasks.filter(t=>!t.done);update()};
+setMode('focus');render();
+</script>
+</body>
+</html>
