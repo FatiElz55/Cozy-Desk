@@ -84,7 +84,7 @@ textarea{width:100%;height:120px}
 </div>
 <p id="sip" role="status" style="position:fixed;bottom:env(safe-area-inset-bottom,0px);left:0;right:0;text-align:center;margin:0;pointer-events:none;color:var(--plum);font-size:1.6rem"></p>
 <script>
-document.getElementById('timer').innerHTML='<div class="row" id="modes"></div><div class="scene" aria-hidden="true"><div class="flame"></div><div id="wax"></div></div><div id="time" role="timer"></div><p id="focus"></p><div><button class="go" id="go">Start</button> <button id="reset">Reset</button></div><p><small id="count"></small></p>';
+document.getElementById('timer').innerHTML='<div class="row" id="modes"></div><div class="scene" aria-hidden="true"><div class="flame"></div><div id="wax"></div></div><div id="time" role="timer"></div><input type="number" id="mins" min="1" max="180" aria-label="Focus minutes" hidden style="width:4em;text-align:center;font:700 5rem/1.1 Gaegu,cursive;color:inherit;background:var(--bg);border:2px solid var(--ink);border-radius:14px 4px"><p id="focus"></p><div><button class="go" id="go">Start</button> <button id="reset">Reset</button></div><p><small id="count"></small></p>';
 </script>
 <script>
 const M={focus:['Focus',25],short:['Short break',5],long:['Long break',15]};
@@ -94,7 +94,22 @@ let S={tasks:[],cur:null,rounds:0,day:today};
 try{S=Object.assign(S,JSON.parse(localStorage.getItem('cozy')))}catch(e){}
 if(S.day!==today){S.day=today;S.rounds=0}
 const save=()=>{try{localStorage.setItem('cozy',JSON.stringify(S))}catch(e){}};
+if(S.mins)M.focus[1]=S.mins;
 let mode='focus',left=1500,end=0,ac;
+const mins=$('mins'),time=$('time');
+time.tabIndex=0;time.title='Double-click to change the focus time';
+time.style.cssText='cursor:pointer;user-select:none;touch-action:manipulation';
+const edit=()=>{mins.value=M.focus[1];time.hidden=true;mins.hidden=false;mins.focus();mins.select()};
+const close=keep=>{
+  if(mins.hidden)return;
+  mins.hidden=true;time.hidden=false;
+  const v=Math.min(180,Math.max(1,Math.round(+mins.value)||0));
+  if(keep&&+mins.value&&v!==M.focus[1]){S.mins=M.focus[1]=v;save();setMode('focus')}
+};
+time.ondblclick=edit;
+time.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();edit()}};
+mins.onkeydown=e=>{if(e.key==='Enter')close(true);if(e.key==='Escape')close(false)};
+mins.onblur=()=>close(true);
 function el(tag,props){return Object.assign(document.createElement(tag),props)}
 function clock(){
   const s=Math.ceil(left),t=String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
